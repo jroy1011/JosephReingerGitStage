@@ -12,10 +12,14 @@ public class Utils {
     public static String readFile(String path) throws IOException {
         BufferedReader reader = new BufferedReader(new FileReader(path));
         String content = "";
+        String line;
+        boolean first = true;
 
         // store all lines of target file
-        while (reader.ready()) {
-            content += reader.readLine() + "\n";
+        while ((line = reader.readLine()) != null) {
+            if (!first) content += "\n";
+            content += line;
+            first = false;
         }
 
         reader.close();

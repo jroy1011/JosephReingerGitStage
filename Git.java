@@ -1,13 +1,8 @@
 import java.io.*;
-import java.lang.reflect.Array;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Map;
 import java.util.HashMap;
 
-import javax.print.attribute.HashAttributeSet;
 
-import org.jcp.xml.dsig.internal.dom.Utils;
 
 public class Git {
     private static boolean compression = true;
@@ -60,8 +55,8 @@ public class Git {
                 return;
             }
             String fileContents = Utils.readFile(filePath);
-            Utils.makeFile(repoPath + "/git/objects/" + Utils.SHA1(Utils.compress(fileContents).toString()),
-                    Utils.compress(fileContents).toString());
+            String hash = Utils.SHA1(fileContents);
+            Utils.makeFile(repoPath + "/git/objects/" + hash, fileContents);
         } else {
             File file = new File(filePath);
             if (!file.exists()) {
@@ -81,7 +76,9 @@ public class Git {
         File indexFile = new File(repoPath + "/git/index");
 
         // the hash of the file + space + name of file
-        String indexInfo = Utils.SHA1(Utils.readFile(filePath)) + " " + filePath.substring(filePath.indexOf("/") + 1);
+        String relativePath = new File(repoPath).toURI().relativize(new File(filePath).toURI()).getPath(); //works foor windows and mac
+        relativePath = relativePath.replace("\\", "/");
+        String indexInfo = Utils.SHA1(Utils.readFile(filePath)) + " " + relativePath;
 
         // add newline unless it's first
         if (indexFile.length() != 0)
@@ -95,37 +92,51 @@ public class Git {
 
     public static void refresh(String repoPath) throws IOException {
         File mainRepo = new File(repoPath);
-        File gitRepo = new File(repoPath + "/git");
-        if (!gitRepo.exists())
+        if (!new File(repoPath + "/git").exists()) {
             initializeRepo(repoPath);
-
-        File[] projectFiles = mainRepo.listFiles();
-        stageFiles(projectFiles);
+        }
+        Utils.deleteFile(repoPath + "/git/index");
+        Utils.makeFile(repoPath + "/git/index", "");
+        stageFiles(mainRepo.listFiles(), repoPath);
     }
 
-    public static void stageFiles(File[] files) throws IOException {
-        for (File f : files) {
-            if (f.getName().equals("git"))
-                continue;
+    public static void stageFiles(File[] files, String repoPath) throws IOException {
+        if (files == null) {
+            return;
+        }
+
+        for (int i = 0; i < files.length; i++) {
+            File f = files[i];
+
+        if (!f.getName().equals("git")) {
             if (f.isDirectory()) {
                 File[] subFiles = f.listFiles();
-                stageFiles(subFiles);
-            } else {
-                makeBlob(f.getPath(), f.getPath().substring(0, f.getPath().indexOf("\\"))); // could this be erroring because pcs use \ and macbooks use /? --> changed "/" to "\\""
-                indexFile(f.getPath(), f.getPath().substring(0, f.getPath().indexOf("\\")));
+                    if (subFiles != null) {
+                        stageFiles(subFiles, repoPath);
+                    }
+                } 
+                else {
+                    makeBlob(f.getPath(), repoPath);
+                    indexFile(f.getPath(), repoPath);
+                }
             }
         }
     }
 
     // Description of makeInitialWorkingList(): This method reads through the index file and makes writes out all the blobs and paths to this working list 
-    public static ArrayList<String> makeInitialWorkingList() throws IOException {
+    public static ArrayList<String> makeInitialWorkingList(String repoPath) throws IOException {
         String directoryPath = System.getProperty("user.dir"); // gets root folder 
         Utils.makeFile(directoryPath + "/workingFile.txt");
         String workingFileLOC = directoryPath + "/workingFile.txt";
+        Utils.deleteFile(workingFileLOC);
+        Utils.makeFile(workingFileLOC, "");
         //  read through index file and look for path that has directoryPath in it 
         //int indexOfSlashBeforeFolderName = directoryPath.indexOf("/");
-        String indexFileLoc = "ProjectFolder/git/index";
+        String indexFileLoc = repoPath + "/git/index";
         String contentOfIndexFile = Utils.readFile(indexFileLoc);
+        if (contentOfIndexFile.length() > 0 && contentOfIndexFile.charAt(contentOfIndexFile.length() - 1) != 10) {
+            contentOfIndexFile += "\n";
+        }
         // System.out.println(contentOfIndexFile);
         String hashOFFile = "";
         String pathOfFile = "";
@@ -135,7 +146,7 @@ public class Git {
         ArrayList<String> hashNamesOfFile = new ArrayList<String>();
         for (int k = 0; k < contentOfIndexFile.length(); k++) {
             if (contentOfIndexFile.charAt(k) == 10) { // acii value of 10 equals a new line
-                System.out.println(k);
+                // System.out.println(k);
                 count++;
                 if (count == 1) {
                     hashOFFile = contentOfIndexFile.substring(0, 40);
@@ -153,7 +164,7 @@ public class Git {
                             pathOfFile = contentOfIndexFile.substring(lastLineBreak + 41, k);
                             // System.out.println("file " + count + ":" + hashOFFile + " PATH: " + pathOfFile);
                             lastLineBreak = k;
-                            wordsInWorkingFile = "blob " + hashOFFile + "" + pathOfFile;
+                            wordsInWorkingFile = "blob " + hashOFFile + " " + pathOfFile;
                             Utils.write(workingFileLOC, wordsInWorkingFile + "\n");
                             hashNamesOfFile.add(hashOFFile);
                         } else {
@@ -164,7 +175,7 @@ public class Git {
                         hashOFFile = contentOfIndexFile.substring(lastLineBreak + 1, lastLineBreak + 41);
                         if (hashNamesOfFile.get(0).equals(hashOFFile) == false) {
                             // System.out.println("file " + count + ":" + hashOFFile + " PATH: " + pathOfFile);
-                            wordsInWorkingFile = "blob " + hashOFFile + "" + pathOfFile;
+                            wordsInWorkingFile = "blob " + hashOFFile + " " + pathOfFile;
                             Utils.write(workingFileLOC, wordsInWorkingFile);
                             hashNamesOfFile.add(hashOFFile);
                         }
@@ -183,7 +194,7 @@ public class Git {
                 j++;
                 word = word + contentOfWorkinglist.charAt(i) + "";
             } else {
-                System.out.println(word);
+                // System.out.println(word);
                 workingListcontentAL.add(word);
                 word = "";
                 j = 0;
@@ -204,7 +215,7 @@ public class Git {
         // read through workingListcontentAL and count all the slashes in each word, add the number of slashes to a new arraylist 
         for (int j = 0; j < workingListPaths.size(); j++) {
             for (int k = 0; k < workingListPaths.get(j).length(); k++) {
-                if (workingListPaths.get(j).charAt(k) == '\\') {
+                if (workingListPaths.get(j).charAt(k) == '/') {
                     numberOfSlashes++;
                 }
             }
@@ -249,7 +260,7 @@ public class Git {
 
     // given a string, it getParentPath() will return that string except everything that comes after the last \
     public static String getParentPath(String path) throws IOException {
-        int lastSlash = path.lastIndexOf('\\');
+        int lastSlash = path.lastIndexOf('/');
         if (lastSlash == -1) {
             return "";
         }
@@ -274,23 +285,35 @@ public class Git {
         return groups;
     }
     // hashes all the lines that have the same parent folder 
-    public static String createTreeHash(ArrayList<String> rows, String parentPath) throws IOException {
+    public static String createTreeHash(ArrayList<String> rows, String parentPath, String repoPath) throws IOException {
         String treeFileContent = "";
+    
         for (int i = 0; i < rows.size(); i++) {
-            String currentRow = rows.get(i);
-            treeFileContent += currentRow + "\n";
+            treeFileContent += rows.get(i);
+            if (i < rows.size() - 1) {
+                treeFileContent += "\n";
+            }
         }
+    
         String treeHash = Utils.SHA1(treeFileContent);
-        Utils.makeFile("ProjectFolder/git/objects/" + treeHash, treeFileContent);
-
+        Utils.makeFile(repoPath + "/git/objects/" + treeHash, treeFileContent);
         return treeHash;
-
     }
 
-    public static boolean buildTree() throws IOException {
-        if (workingListAL.size() == 1) { // 
+    public static boolean buildTree(String repoPath) throws IOException {
+        if (workingListAL == null || workingListAL.isEmpty()) {
             return false;
         }
+        if (workingListAL.size() == 1) {
+            String only = workingListAL.get(0);
+            if (only.startsWith("tree ") && only.length() >= 46) {
+                String pathPart = only.substring(46);
+                if (pathPart.equals("")) {
+                    return false;
+                }
+            }
+        }
+        
         if (maxRows().isEmpty()) {
             return false;
         }
@@ -318,7 +341,7 @@ public class Git {
         for (int i = 0; i < numGroups; i++) {
             String parentFolder = parentFolders.get(i);
             ArrayList<String> filesInFolder = folderGroups.get(parentFolder); // gets all the values that go with the key value pair 
-            String treeHash = createTreeHash(filesInFolder, parentFolder);
+            String treeHash = createTreeHash(filesInFolder, parentFolder, repoPath);
             String treeRow = "tree " + treeHash + " " + parentFolder;
             newWorkingList.add(treeRow); // creation of a tree file now added 
         }
@@ -342,17 +365,180 @@ public class Git {
 
     }
 
-    public static void recursiveBuildTree() throws IOException {
+    public static void recursiveBuildTree(String repoPath) throws IOException {
         // has to call this top method (makeInitialWorkingLit) first before making tree using (recursiveBuildTreeHelper)
-        makeInitialWorkingList();
-        recursiveBuildTreeHelper();
+        makeInitialWorkingList(repoPath);
+        recursiveBuildTreeHelper(repoPath);
     }
 
-    public static void recursiveBuildTreeHelper() throws IOException {
-        if (buildTree()) {
-            recursiveBuildTreeHelper();
+    public static void recursiveBuildTreeHelper(String repoPath) throws IOException {
+        if (buildTree(repoPath)) {
+            recursiveBuildTreeHelper(repoPath);
         }
     }
+
+    //4.1
+    public static String getRootTreeHash() {
+        if (workingListAL == null || workingListAL.isEmpty()) {
+            return null;
+        }
+    
+        for (int i = 0; i < workingListAL.size(); i++) {
+            String row = workingListAL.get(i);
+            if (row.startsWith("tree ")) {
+                int pathStartIndex = 46;
+                if (row.length() >= pathStartIndex) {
+                    String path = row.substring(pathStartIndex);
+                    if (path.equals("")) {
+                        return row.substring(5, 45);
+                    }
+                }
+            }
+        }
+    
+        for (int i = workingListAL.size() - 1; i >= 0; i--) {
+            String row = workingListAL.get(i);
+            if (row.startsWith("tree ")) {
+                return row.substring(5, 45);
+            }
+        }
+    
+        return null;
+    }
+
+
+    private static ArrayList<String> readTreeObjectLines(String repoPath, String treeHash) throws IOException {
+        String treePath = repoPath + "/git/objects/" + treeHash;
+        File f = new File(treePath);
+        if (!f.exists()) {
+            throw new IOException("Missing tree object: " + treeHash);
+        }
+    
+        String content = Utils.readFile(treePath);
+        ArrayList<String> lines = new ArrayList<>();
+    
+        if (content.length() > 0 && content.charAt(content.length() - 1) != '\n') {
+            content += "\n";
+        }
+    
+        String current = "";
+        for (int i = 0; i < content.length(); i++) {
+            char c = content.charAt(i);
+            if (c == '\n') {
+                if (!current.equals("")) {
+                    lines.add(current);
+                }
+                current = "";
+            }
+            else {
+                current += c;
+            }
+        }
+        return lines;
+    }
+
+    public static void verifyRootTree(String repoPath) throws IOException {
+        String rootHash = getRootTreeHash();
+        if (rootHash == null) {
+            System.out.println("No root tree found. Did you run recursiveBuildTree(repoPath) first?");
+            return;
+        }
+    
+        System.out.println("ROOT TREE HASH: " + rootHash);
+        verifyTreeRecursive(repoPath, rootHash, "");
+    }
+
+
+    private static void verifyTreeRecursive(String repoPath, String treeHash, String indent) throws IOException {
+        System.out.println(indent + "TREE " + treeHash);
+    
+        ArrayList<String> lines = readTreeObjectLines(repoPath, treeHash);
+    
+        for (int i = 0; i < lines.size(); i++) {
+            String row = lines.get(i);
+    
+            if (row.startsWith("blob ")) {
+                String hash = row.substring(5, 45);
+                String path = row.substring(46);
+    
+                File obj = new File(repoPath + "/git/objects/" + hash);
+                System.out.println(indent + "  BLOB  " + hash + "  " + path + "  exists=" + obj.exists());
+    
+                if (!obj.exists()) {
+                    throw new IOException("Missing blob object: " + hash + " referenced at " + path);
+                }
+    
+            }
+            else if (row.startsWith("tree ")) {
+                String childHash = row.substring(5, 45);
+                String childPath = row.substring(46);
+    
+                File obj = new File(repoPath + "/git/objects/" + childHash);
+                System.out.println(indent + "  SUBTREE " + childHash + "  " + childPath + "  exists=" + obj.exists());
+    
+                if (!obj.exists()) {
+                    throw new IOException("Missing tree object: " + childHash + " referenced at " + childPath);
+                }
+    
+                verifyTreeRecursive(repoPath, childHash, indent + "    ");
+            }
+            else {
+                System.out.println(indent + "  (Skipping unknown row) " + row);
+            }
+        }
+    }
+
+    //4.2
+
+
+    public static String commit(String repoPath, String author, String message) throws IOException {
+        refresh(repoPath);
+    
+        recursiveBuildTree(repoPath);
+    
+        String rootTree = getRootTreeHash();
+        if (rootTree == null) {
+            throw new IOException("Cannot commit: no root tree hash found.");
+        }
+    
+        String headPath = repoPath + "/git/HEAD";
+        String parent = "";
+        if (new File(headPath).exists()) {
+            parent = Utils.readFile(headPath).trim();
+        }
+    
+
+        String date = getNowString();
+        String commitContent = "";
+        commitContent += "tree: " + rootTree + "\n";
+        commitContent += "parent: " + parent + "\n";
+        commitContent += "author: " + author + "\n";
+        commitContent += "date: " + date + "\n";
+        commitContent += "message: " + message;
+    
+        String commitHash = Utils.SHA1(commitContent);
+
+        String commitObjPath = repoPath + "/git/objects/" + commitHash;
+        File commitObj = new File(commitObjPath);
+        if (!commitObj.exists()) {
+            Utils.makeFile(commitObjPath, commitContent);
+        }
+    
+        Utils.deleteFile(headPath);
+        Utils.makeFile(headPath, commitHash);
+    
+        return commitHash;
+    }
+
+    private static String getNowString() {
+        long ms = System.currentTimeMillis();
+        java.util.Date d = new java.util.Date(ms);
+        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        return sdf.format(d);
+    }
+
+
+
 }
 
 

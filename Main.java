@@ -23,12 +23,25 @@ public class Main {
         // clearFiles("ProjectFolder");
 
 
-        Git.recursiveBuildTree();
+        Git.recursiveBuildTree("ProjectFolder");
 
     }
 
-    public static void clearFiles(String repo) throws IOException {
-        Utils.deleteDirectory(repo);
+    public static void clearFiles(String repoPath) throws IOException {
+        File repoDir = new File(repoPath);
+        File[] items = repoDir.listFiles();
+
+        if (items == null) {
+            return;
+        }
+
+        for (int i = 0; i < items.length; i++) {
+            File f = items[i];
+
+            if (!f.getName().equals("git")) {
+                Utils.deleteDirectory(f); // deletes files or folders recursively
+            }
+        }
     }
 
 }

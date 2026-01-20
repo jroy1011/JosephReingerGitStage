@@ -45,3 +45,32 @@ MAKING A TREE FILE:
         - buildTree() = where all the methods above (except makeInitialWorkingList()) are actually used! First, it creates a HashMap in which the key is a parent folder and the vaule is all the files in that parent folder. The HashMap is made for all paths that were identified as having the max number of slashes. It then creates a newWorkingList ArrayList that after the tree is created will be used to update the workinglist. It then loops through the workingListAL and determiens if, at a given index, the element has the max number of slashes. If it doesn't then it is added to the newWorkingList. It then creates an arraylist called parentFolders that consists of all the folders that meet the max slash criteria. It also creates another arraylist called filesInFolder that has all the files that are in a parent folder. The createTreeHash() method is then used to create a tree hash given the elements in filesInFolder for that parent folder. That hash, along with word "tree" and the name of the folder are added to the newWorkingList Array List. The workingFile file is then updated based on the content of newWorkingList ArrayList. Finally, workingListAL is updated to be the same as newWorkingList so that is updated for the next iteration. This method will return true if the tree file is created. 
     the main methods are: recursiveBuildTree(), and recursiveBuildTreeHelper()
       - both of these methods essentially just keep making tree files (calling buildTree()) UNTIL either workingListAL is size one (aka only has the root) OR the max slashes equals zero. Checks the workingListAL condition first. 
+
+
+
+      Part 3 RK Changes
+4.1 Root Tree Hash + Tree Verification
+- Added getRootTreeHash() to find the root tree hash after building the full tree structure.
+- Added verifyRootTree(repoPath) to walk the tree recursively and confirm every referenced object exists in git/objects.
+- Added helper methods to support verification:
+    - readTreeObjectLines(repoPath, treeHash) reads a tree object and splits it into lines
+    - verifyTreeRecursive(repoPath, treeHash, indent) prints a readable tree view while checking subtrees and blobs
+
+4.2 Commit Object + HEAD Updating
+- Added commit(repoPath, author, message) which refreshes the repo, rebuilds the tree, creates a commit object, stores it in git/objects, and updates git/HEAD.
+- Commit objects now store:
+    - the root tree hash
+    - the parent commit hash (blank on the first commit)
+    - author, timestamp, and commit message
+- Added getNowString() to generate the timestamp stored in commit objects.
+
+4.3 Wrapper Functionality + Checkout
+- Added wrapper methods so committing and checking out is simpler to call from Main/a tester (no extra setup calls needed each time)
+- Checkout works in a chain: start from the commit hash, read the root tree hash stored inside it, walk through the tree and any subtrees, find the blob hashes, then rewrite the real files so the project folder matches that commit exactly
+
+Milestone 4 Tester
+- Added a milestone-4 tester that runs the full pipeline in order: initialize repo, create files/folders, refresh, build trees, commit twice, and verify the commit chain through HEAD.
+- The tester verifies 4.1 by printing the root tree hash and running the recursive tree/blob existence check.
+- The tester verifies 4.2 by printing commit hashes, reading commit contents from git/objects, and confirming commit2 correctly references commit1 as its parent.
+- The tester verifies 4.3 by committing through the wrapper, checking out an earlier commit, and confirming a file’s contents match the expected older version.
+    
